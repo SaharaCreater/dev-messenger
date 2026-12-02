@@ -1,0 +1,17 @@
+# Python / Backend
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.db
+.venv/
+venv/
+uploads/
+
+# Node / Frontend
+node_modules/
+dist/
+*.local
+
+# OS & Editor
+.DS_Store
+.env
