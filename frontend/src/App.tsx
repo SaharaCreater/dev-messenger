@@ -398,7 +398,6 @@ export function App() {
           tasks={[]}
           onSendMessage={(content) => handleFirstMessage(draftUserId, content)}
           onUploadFile={handleUploadFile}
-          onCreateTask={handleCreateTask}
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
         />
@@ -413,7 +412,8 @@ export function App() {
           tasks={tasks.filter((task) => task.channel_id === activeChannel.id)}
           onSendMessage={handleSendMessage}
           onUploadFile={handleUploadFile}
-          onCreateTask={handleCreateTask}
+          onCreateTask={activeChannel.is_direct || currentUser.role === 'TeamLead'
+            ? handleCreateTask : undefined}
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
           onUpdateMembers={!activeChannel.is_direct && currentUser.role === 'TeamLead'

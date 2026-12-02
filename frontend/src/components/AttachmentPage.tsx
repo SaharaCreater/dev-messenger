@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { isTextAttachment } from '../attachmentTypes';
 
 type Preview = {
   name: string;
@@ -18,7 +19,6 @@ const imageTypes: Record<string, string> = {
   avif: 'image/avif',
 };
 
-const textExtensions = /^(txt|md|csv|tsv|log|json|ya?ml|xml|svg|css|js|jsx|ts|tsx|py|sh|sql|ini|toml|java|cpp|c|h|rs|go)$/;
 
 function attachmentName(response: Response) {
   const disposition = response.headers.get('Content-Disposition') || '';
@@ -57,7 +57,7 @@ export function AttachmentPage({ channelId, messageId }: { channelId: string; me
       const imageType = imageTypes[extension];
       let kind: Preview['kind'] = 'unsupported';
       if (extension === 'html' || extension === 'htm') kind = 'html';
-      else if (textExtensions.test(extension)) kind = 'text';
+      else if (isTextAttachment(name)) kind = 'text';
       else if (imageType) kind = 'image';
       else if (extension === 'pdf') kind = 'pdf';
 

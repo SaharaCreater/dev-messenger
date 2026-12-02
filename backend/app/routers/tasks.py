@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import Channel, Message, Task, User
-from app.routers.channels import _channel_recipients, _ensure_member
+from app.routers.channels import _channel_recipients, _ensure_member, _teamlead_only
 from app.schemas import TaskCreate, TaskOut, TaskUpdate
 from app.ws_manager import manager
 
@@ -35,6 +35,8 @@ async def create_task(
     db: Session = Depends(get_db),
 ):
     channel = _ensure_member(db, channel_id, current_user)
+    if not channel.is_direct:
+        _teamlead_only(current_user)
     if body.source_message_id is not None and not db.query(Message.id).filter_by(
         id=body.source_message_id, channel_id=channel_id
     ).first():

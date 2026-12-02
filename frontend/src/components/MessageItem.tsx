@@ -1,4 +1,5 @@
 import { apiRequest } from '../api/client';
+import { isTextAttachment } from '../attachmentTypes';
 import React, { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import hljs from 'highlight.js';
@@ -22,7 +23,7 @@ interface MessageItemProps {
   author?: User | null;
   onOpenProfile: (userId: number) => void;
   onReply: (message: Message) => void;
-  onCreateTaskFromMessage: (message: Message) => void;
+  onCreateTaskFromMessage?: (message: Message) => void;
 }
 
 const ROLE_STYLES: Record<UserRole, string> = {
@@ -165,13 +166,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           )}
         </div>
 
-        <button
+        {onCreateTaskFromMessage && <button
           onClick={() => onCreateTaskFromMessage(message)}
           className="opacity-0 group-hover:opacity-100 px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 flex items-center gap-1 transition"
           title="Создать задачу"
         >
           <ListTodo className="w-3.5 h-3.5" /> В задачу
-        </button>
+        </button>}
       </div>
     );
   }
@@ -250,23 +251,44 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         >
           <CornerUpLeft className="w-3.5 h-3.5" />
         </button>
-        <button
+        {onCreateTaskFromMessage && <button
           onClick={() => onCreateTaskFromMessage(message)}
           className="px-2 py-1 rounded bg-zinc-800 hover:bg-indigo-600 text-xs text-zinc-200 flex items-center gap-1 transition"
           title="Превратить в задачу"
         >
           <ListTodo className="w-3.5 h-3.5" /> В задачу
-        </button>
+        </button>}
       </div>
     </div>
   );
 };
+
+const INLINE_TEXT_LIMIT = 16 * 1024;
+
+async function getInlineText(endpoint: string, signal: AbortSignal) {
+  const response = await apiRequest(endpoint, {
+    signal,
+    headers: { Range: `bytes=0-${INLINE_TEXT_LIMIT - 1}` },
+  });
+  const range = response.headers.get('Content-Range');
+  const total = response.status === 206 ? range?.split('/')[1] : response.headers.get('Content-Length');
+  if (!total || !/^\d+$/.test(total) || Number(total) > INLINE_TEXT_LIMIT) {
+    await response.body?.cancel();
+    return null;
+  }
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength !== Number(total) || new Uint8Array(bytes).includes(0)) return null;
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
 
 function Attachment({ message }: { message: Message }) {
   const name = message.metadata_json?.file_name || 'attachment';
   const endpoint = `/api/channels/${message.channel_id}/messages/${message.id}/attachment`;
   const isImage = /\.(png|jpe?g|gif|webp)$/i.test(name);
   const [preview, setPreview] = useState('');
+  const [textPreview, setTextPreview] = useState<string | null>(null);
+  const [copiedText, setCopiedText] = useState(false);
+  const isText = isTextAttachment(name);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
 
@@ -287,6 +309,26 @@ function Attachment({ message }: { message: Message }) {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [endpoint, isImage]);
+
+  useEffect(() => {
+    if (!isText) return;
+    const controller = new AbortController();
+    getInlineText(endpoint, controller.signal).then((text) => {
+      if (!controller.signal.aborted) setTextPreview(text);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [endpoint, isText]);
+
+  const copyText = async () => {
+    if (textPreview === null) return;
+    setError('');
+    try {
+      await navigator.clipboard.writeText(textPreview);
+      setCopiedText(true);
+    } catch {
+      setError('Не удалось скопировать содержимое');
+    }
+  };
 
   const download = async () => {
     setError('');
@@ -320,6 +362,20 @@ function Attachment({ message }: { message: Message }) {
         className="ml-2 inline-flex rounded px-2 py-1 text-xs text-indigo-300 hover:bg-zinc-800">
         Просмотреть
       </a>
+      {textPreview !== null && (
+        <div className="mt-2 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/70">
+          <div className="flex justify-end border-b border-zinc-800 px-2 py-1">
+            <button type="button" onClick={copyText}
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs text-indigo-300 hover:bg-zinc-800">
+              {copiedText ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              {copiedText ? 'Скопировано' : 'Копировать содержимое'}
+            </button>
+          </div>
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words p-3 text-xs text-zinc-200">
+            {textPreview || 'Файл пуст'}
+          </pre>
+        </div>
+      )}
       {error && <p role="alert" className="mt-1 text-xs text-rose-400">{error}</p>}
     </div>
   );

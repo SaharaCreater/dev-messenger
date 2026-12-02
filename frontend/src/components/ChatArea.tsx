@@ -17,7 +17,7 @@ interface ChatAreaProps {
   onOpenProfile: (userId: number) => void;
   onSendMessage: (content: string, replyToId: number | null) => Promise<void>;
   onUploadFile: (file: File) => Promise<void>;
-  onCreateTask: (data: {
+  onCreateTask?: (data: {
     title: string;
     priority: TaskPriority;
     assignee_id: number | null;
@@ -193,7 +193,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         <KanbanBoard
           tasks={tasks}
           users={users}
-          onCreateTask={(data) => onCreateTask(data)}
+          onCreateTask={onCreateTask}
           onUpdateTask={onUpdateTask}
           onDeleteTask={onDeleteTask}
         />
@@ -213,7 +213,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 author={msg.user_id ? usersById.get(msg.user_id) || msg.user : msg.user}
                 onOpenProfile={onOpenProfile}
                 onReply={(m) => setReplyTo(m)}
-                onCreateTaskFromMessage={(m) => setTaskSourceMsg(m)}
+                onCreateTaskFromMessage={onCreateTask ? setTaskSourceMsg : undefined}
               />
             ))}
             <div ref={bottomRef} />
@@ -274,7 +274,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         <ChannelMembersModal channel={channel} onSave={onUpdateMembers} onClose={() => setShowMembers(false)} />
       )}
       {showWebhook && <WebhookModal channel={channel} onClose={() => setShowWebhook(false)} />}
-      {taskSourceMsg && (
+      {taskSourceMsg && onCreateTask && (
         <TaskFromMessageModal
           message={taskSourceMsg}
           users={users}

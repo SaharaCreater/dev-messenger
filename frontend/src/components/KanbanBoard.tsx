@@ -5,7 +5,7 @@ import type { Task, TaskPriority, TaskStatus, User } from '../types';
 interface KanbanBoardProps {
   tasks: Task[];
   users: User[];
-  onCreateTask: (data: { title: string; priority: TaskPriority; assignee_id: number | null }) => Promise<void>;
+  onCreateTask?: (data: { title: string; priority: TaskPriority; assignee_id: number | null }) => Promise<void>;
   onDeleteTask: (taskId: number) => Promise<void>;
   onUpdateTask: (taskId: number, patch: Partial<Task>) => Promise<void>;
 }
@@ -41,7 +41,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!onCreateTask || !title.trim()) return;
     await onCreateTask({
       title: title.trim(),
       priority,
@@ -61,7 +61,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden p-4 gap-4 bg-zinc-950">
       {/* Быстрое добавление задачи */}
-      <form onSubmit={handleAdd} className="flex flex-wrap items-center gap-2 bg-zinc-900 p-3 rounded-lg border border-zinc-800">
+      {onCreateTask && <form onSubmit={handleAdd} className="flex flex-wrap items-center gap-2 bg-zinc-900 p-3 rounded-lg border border-zinc-800">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -95,7 +95,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         >
           <Plus className="w-3.5 h-3.5" /> Добавить
         </button>
-      </form>
+      </form>}
 
       {/* 3 колонки Канбана */}
       {deleteError && <p role="alert" className="text-xs text-rose-400">{deleteError}</p>}
