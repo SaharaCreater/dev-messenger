@@ -1,32 +1,50 @@
-# React + TypeScript + Vite
+# DevPulse
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+**DevPulse** — командный мессенджер для разработчиков с каналами, личными сообщениями (DM), встроенной канбан-доской задач и интеграцией с GitHub Webhooks.
 
-Currently, two official plugins are available:
+## Основные возможности
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Каналы и личные сообщения (DM):** создание общих каналов (`#general`, `#dev`, `#bugs` и др.) и приватных диалогов между участниками команды.
+- **Общение в реальном времени:** мгновенная доставка сообщений и обновление статусов через WebSocket.
+- **Форматирование и файлы:** поддержка Markdown, блоков кода с подсветкой синтаксиса, ответов на сообщения (reply) и прикрепления файлов.
+- **Канбан-доска задач в каждом канале:** создание задач (в том числе прямо из сообщений), назначение исполнителей, приоритетов (`Low`, `Medium`, `High`) и отслеживание статусов (`To Do`, `In Progress`, `Done`).
+- **Интеграция с GitHub Webhooks:** автоматическая публикация событий репозитория (пуши, pull request и др.) в выбранный канал по индивидуальному `webhook_token`.
+- **Роли и статусы разработчиков:** отображение роли участника (`TeamLead`, `Developer`, `QA`) и его текущего статуса (`Online`, `Coding`, `Offline`).
 
-## React Compiler
+## Стек технологий
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### Frontend
+- **React 19** + **TypeScript**
+- **Vite** (сборка и dev-сервер)
+- **Tailwind CSS v4** (стилизация интерфейса)
+- **Lucide React** (иконки)
 
-## Expanding the Oxlint configuration
+### Backend
+- **Python 3.11+**
+- **FastAPI** (REST API и WebSocket-сервер)
+- **SQLite** (хранение пользователей, каналов, сообщений и задач)
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Структура проекта
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+```text
+dev-messenger/
+├── backend/
+│   ├── app/                # Исходный код FastAPI (роуты, модели, WebSocket, БД)
+│   ├── uploads/            # Директория для загруженных в чат файлов (в .gitignore)
+│   ├── dev_messenger.db    # Локальная база данных SQLite (в .gitignore)
+│   └── requirements.txt    # Зависимости Python
+├── frontend/
+│   ├── public/             # Статические ассеты (favicon)
+│   ├── src/
+│   │   ├── api/            # HTTP-клиент для взаимодействия с backend
+│   │   ├── components/     # UI-компоненты (Sidebar, ChatArea, модальные окна, доска задач)
+│   │   ├── context/        # Контекст состояния и авторизации
+│   │   ├── types/          # TypeScript-интерфейсы и типы данных
+│   │   ├── App.tsx         # Корневой компонент приложения
+│   │   ├── index.css       # Подключение Tailwind CSS и базовые стили
+│   │   └── main.tsx        # Точка входа React
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.ts
+├── .gitignore
+└── README.md
