@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { apiRequest } from '../api/client';
+import React, { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import hljs from 'highlight.js';
 import {
@@ -170,10 +171,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     );
   }
 
-  const fileUrl = message.metadata_json?.file_url;
-  const fileName = message.metadata_json?.file_name;
-  const isImage = fileUrl && /\.(png|jpe?g|gif|webp)$/i.test(fileUrl);
-
   return (
     <div className="group flex items-start gap-3 py-2 px-3 rounded-lg hover:bg-zinc-900/50 transition">
       {/* Аватар-инициал */}
@@ -206,28 +203,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         )}
 
         {/* Контент (Markdown + умные блоки кода) или файл */}
-        {message.message_type === 'file' && fileUrl ? (
-          <div className="mt-1.5">
-            {isImage ? (
-              <a href={fileUrl} target="_blank" rel="noreferrer" className="inline-block">
-                <img
-                  src={fileUrl}
-                  alt={fileName}
-                  className="max-h-64 rounded-lg border border-zinc-800 object-contain"
-                />
-              </a>
-            ) : (
-              <a
-                href={fileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs text-indigo-300 transition"
-              >
-                <FileText className="w-4 h-4" />
-                <span>{fileName || 'Скачать файл'}</span>
-              </a>
-            )}
-          </div>
+        {message.message_type === 'file' ? (
+          <Attachment message={message} />
         ) : (
           <div className="text-sm text-zinc-200 leading-relaxed break-words mt-0.5 prose prose-invert max-w-none">
             <ReactMarkdown
@@ -279,3 +256,66 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     </div>
   );
 };
+
+function Attachment({ message }: { message: Message }) {
+  const name = message.metadata_json?.file_name || 'attachment';
+  const endpoint = `/api/channels/${message.channel_id}/messages/${message.id}/attachment`;
+  const isImage = /\.(png|jpe?g|gif|webp)$/i.test(name);
+  const [preview, setPreview] = useState('');
+  const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    if (!isImage) return;
+    const controller = new AbortController();
+    let previewUrl = '';
+    apiRequest(endpoint, { signal: controller.signal })
+      .then((response) => response.blob())
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        previewUrl = URL.createObjectURL(blob);
+        setPreview(previewUrl);
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [endpoint, isImage]);
+
+  const download = async () => {
+    setError('');
+    setDownloading(true);
+    try {
+      const response = await apiRequest(endpoint);
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError('Не удалось скачать файл');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="mt-1.5">
+      <button type="button" onClick={download} disabled={downloading} title="Скачать файл"
+        className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900 p-2 text-xs text-indigo-300 disabled:opacity-50">
+        {preview ? (
+          <img src={preview} alt={name} className="max-h-64 rounded object-contain" />
+        ) : (
+          <><FileText className="w-4 h-4" /><span>{name}</span></>
+        )}
+      </button>
+      <a href={`/attachments/${message.channel_id}/${message.id}`} target="_blank" rel="noopener noreferrer"
+        className="ml-2 inline-flex rounded px-2 py-1 text-xs text-indigo-300 hover:bg-zinc-800">
+        Просмотреть
+      </a>
+      {error && <p role="alert" className="mt-1 text-xs text-rose-400">{error}</p>}
+    </div>
+  );
+}

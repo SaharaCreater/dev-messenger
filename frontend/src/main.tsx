@@ -54,10 +54,13 @@ export interface Task {
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { AttachmentPage } from './components/AttachmentPage';
 import './index.css';
+
+const attachment = /^\/attachments\/(\d+)\/(\d+)\/?$/.exec(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {attachment ? <AttachmentPage channelId={attachment[1]} messageId={attachment[2]} /> : <App />}
   </StrictMode>
 );

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import type { Task, TaskPriority, TaskStatus, User } from '../types';
 
 interface KanbanBoardProps {
   tasks: Task[];
   users: User[];
   onCreateTask: (data: { title: string; priority: TaskPriority; assignee_id: number | null }) => Promise<void>;
+  onDeleteTask: (taskId: number) => Promise<void>;
   onUpdateTask: (taskId: number, patch: Partial<Task>) => Promise<void>;
 }
 
@@ -22,7 +23,18 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   users,
   onCreateTask,
   onUpdateTask,
+  onDeleteTask,
 }) => {
+  const [deleteError, setDeleteError] = useState('');
+  const deleteTask = async (task: Task) => {
+    if (!window.confirm(`Удалить задачу «${task.title}»?`)) return;
+    setDeleteError('');
+    try {
+      await onDeleteTask(task.id);
+    } catch {
+      setDeleteError('Не удалось удалить задачу');
+    }
+  };
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('Medium');
   const [assigneeId, setAssigneeId] = useState<string>('');
@@ -86,6 +98,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       </form>
 
       {/* 3 колонки Канбана */}
+      {deleteError && <p role="alert" className="text-xs text-rose-400">{deleteError}</p>}
       <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4 overflow-y-auto">
         {COLUMNS.map((col) => {
           const colTasks = tasks.filter((t) => t.status === col);
@@ -134,6 +147,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             title="Вперёд"
                           >
                             <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => deleteTask(task)}
+                            title="Удалить задачу" aria-label="Удалить задачу"
+                            className="p-1 rounded text-zinc-400 hover:text-rose-400">
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>

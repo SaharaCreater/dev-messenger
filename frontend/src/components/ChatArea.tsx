@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Hash, Kanban, MessageSquare, Paperclip, Send, User as UserIcon, Webhook, X } from 'lucide-react';
+import { Hash, Kanban, MessageSquare, Paperclip, Send, Trash2, User as UserIcon, Users, Webhook, X } from 'lucide-react';
 import type { Channel, Message, Task, TaskPriority, User } from '../types';
 import { MessageItem } from './MessageItem';
 import { KanbanBoard } from './KanbanBoard';
+import { ChannelMembersModal } from './ChannelMembersModal';
 import { TaskFromMessageModal, WebhookModal } from './ChannelModal';
 
 interface ChatAreaProps {
   channel: Channel;
+  draft?: boolean;
   currentUser: User;
   users: User[];
   messages: Message[];
   tasks: Task[];
-  onSendMessage: (content: string, replyToId: number | null) => void;
+  onSendMessage: (content: string, replyToId: number | null) => Promise<void>;
   onUploadFile: (file: File) => Promise<void>;
   onCreateTask: (data: {
     title: string;
@@ -19,11 +21,15 @@ interface ChatAreaProps {
     assignee_id: number | null;
     source_message_id?: number;
   }) => Promise<void>;
+  onDeleteTask: (taskId: number) => Promise<void>;
+  onUpdateMembers?: (memberIds: number[]) => Promise<void>;
+  onDeleteChannel?: () => Promise<void>;
   onUpdateTask: (taskId: number, patch: Partial<Task>) => Promise<void>;
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
   channel,
+  draft = false,
   currentUser,
   users,
   messages,
@@ -32,12 +38,33 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onUploadFile,
   onCreateTask,
   onUpdateTask,
+  onDeleteTask,
+  onDeleteChannel,
+  onUpdateMembers,
 }) => {
   const [tab, setTab] = useState<'chat' | 'kanban'>('chat');
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [showMembers, setShowMembers] = useState(false);
   const [showWebhook, setShowWebhook] = useState(false);
   const [taskSourceMsg, setTaskSourceMsg] = useState<Message | null>(null);
+
+  const [actionError, setActionError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const deleteChannel = async () => {
+    const name = channel.is_direct ? 'личный чат' : `#${channel.name}`;
+    if (!onDeleteChannel || !window.confirm(`Удалить ${name} вместе с сообщениями и задачами у всех участников?`)) return;
+    setActionError('');
+    setDeleting(true);
+    try {
+      await onDeleteChannel();
+    } catch {
+      setActionError('Не удалось удалить чат');
+      setDeleting(false);
+    }
+  };
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -59,12 +86,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const title = channel.is_direct ? dmPartner?.username || 'Direct Message' : channel.name;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
-    onSendMessage(text.trim(), replyTo?.id ?? null);
-    setText('');
-    setReplyTo(null);
+    if (!text.trim() || sending) return;
+    setSending(true);
+    setActionError('');
+    try {
+      await onSendMessage(text.trim(), replyTo?.id ?? null);
+      setText('');
+      setReplyTo(null);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Не удалось отправить сообщение');
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -92,12 +127,25 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           ) : (
             <Hash className="w-4 h-4 text-zinc-400 shrink-0" />
           )}
-          <h1 className="font-semibold text-sm text-zinc-100 truncate">{title}</h1>
+          {dmPartner ? (
+            <details className="relative">
+              <summary className="cursor-pointer truncate text-sm font-semibold text-zinc-100" title="Профиль пользователя">
+                {dmPartner.username}
+              </summary>
+              <div className="absolute z-10 mt-2 w-48 rounded-lg border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-300 shadow-lg">
+                <p className="mb-1 font-semibold text-zinc-100">{dmPartner.username}</p>
+                <p>Роль · {dmPartner.role}</p>
+                <p>Статус · {dmPartner.status}</p>
+              </div>
+            </details>
+          ) : (
+            <h1 className="font-semibold text-sm text-zinc-100 truncate">{title}</h1>
+          )}
         </div>
 
         {/* Переключатель Чат / Доска задач + Webhook */}
         <div className="flex items-center gap-2">
-          <div className="flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800">
+          {!draft && <div className="flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800">
             <button
               onClick={() => setTab('chat')}
               className={`px-2.5 py-1 rounded-md text-xs flex items-center gap-1.5 transition ${
@@ -114,7 +162,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             >
               <Kanban className="w-3.5 h-3.5" /> Доска задач ({tasks.length})
             </button>
-          </div>
+          </div>}
 
           {!channel.is_direct && (
             <button
@@ -125,8 +173,23 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               <Webhook className="w-4 h-4" />
             </button>
           )}
+          {onUpdateMembers && (
+            <button type="button" onClick={() => setShowMembers(true)} title="Участники канала"
+              aria-label="Участники канала" className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-400">
+              <Users className="w-4 h-4" />
+            </button>
+          )}
+          {onDeleteChannel && (
+            <button type="button" onClick={deleteChannel} disabled={deleting}
+              title={channel.is_direct ? 'Удалить личный чат' : 'Удалить канал'}
+              aria-label={channel.is_direct ? 'Удалить личный чат' : 'Удалить канал'}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 disabled:opacity-50">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
+      {actionError && <p role="alert" className="px-5 py-2 text-xs text-rose-400">{actionError}</p>}
 
       {/* Контент вкладки */}
       {tab === 'kanban' ? (
@@ -135,6 +198,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           users={users}
           onCreateTask={(data) => onCreateTask(data)}
           onUpdateTask={onUpdateTask}
+          onDeleteTask={onDeleteTask}
         />
       ) : (
         <>
@@ -142,7 +206,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
             {messages.length === 0 && (
               <div className="h-full flex items-center justify-center text-xs text-zinc-600">
-                Сообщений пока нет. Поддерживается Markdown и блоки кода ```lang ... ```
+                {draft ? 'Напишите первое сообщение, чтобы создать чат.' : 'Сообщений пока нет.'}
               </div>
             )}
             {messages.map((msg) => (
@@ -177,14 +241,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               }`}
             >
               <input ref={fileInputRef} type="file" onChange={handleFileChange} className="hidden" />
-              <button
+              {!draft && <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="p-2 text-zinc-400 hover:text-zinc-100 rounded-lg hover:bg-zinc-800 transition shrink-0"
                 title="Прикрепить файл или скриншот"
               >
                 <Paperclip className="w-4 h-4" />
-              </button>
+              </button>}
 
               <textarea
                 rows={1}
@@ -197,7 +261,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
               <button
                 type="submit"
-                disabled={!text.trim()}
+                disabled={!text.trim() || sending}
                 className="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white transition shrink-0"
               >
                 <Send className="w-4 h-4" />
@@ -207,6 +271,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </>
       )}
 
+      {showMembers && onUpdateMembers && (
+        <ChannelMembersModal channel={channel} onSave={onUpdateMembers} onClose={() => setShowMembers(false)} />
+      )}
       {showWebhook && <WebhookModal channel={channel} onClose={() => setShowWebhook(false)} />}
       {taskSourceMsg && (
         <TaskFromMessageModal

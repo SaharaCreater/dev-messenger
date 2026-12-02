@@ -11,19 +11,27 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ channel, onClose }) 
   const [copied, setCopied] = useState(false);
   const [simulating, setSimulating] = useState(false);
 
-  const webhookUrl = `${window.location.origin}/api/webhooks/github/${channel.webhook_token}`;
+  const [error, setError] = useState('');
+  const publicOrigin = (import.meta.env.VITE_WEBHOOK_PUBLIC_ORIGIN || window.location.origin).replace(/\/$/, '');
+  const webhookUrl = `${publicOrigin}/api/webhooks/github/${channel.webhook_token}`;
 
-  const copyUrl = () => {
-    navigator.clipboard.writeText(webhookUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const copyUrl = async () => {
+    setError('');
+    try {
+      await navigator.clipboard.writeText(webhookUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError('Не удалось скопировать URL. Выделите его в поле и скопируйте вручную.');
+    }
   };
 
   const simulateGithubPush = async () => {
     if (!channel.webhook_token) return;
+    setError('');
     setSimulating(true);
     try {
-      await fetch(`/api/webhooks/github/${channel.webhook_token}`, {
+      const response = await fetch(`/api/webhooks/github/${channel.webhook_token}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -39,7 +47,10 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ channel, onClose }) 
           ],
         }),
       });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       onClose();
+    } catch (error) {
+      setError(`Тестовый push не отправлен (${error instanceof Error ? error.message : 'ошибка сети'})`);
     } finally {
       setSimulating(false);
     }
@@ -61,7 +72,7 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ channel, onClose }) 
         <p className="text-xs text-zinc-400 leading-relaxed">
           Добавьте этот URL в настройках репозитория GitHub (Settings → Webhooks, Content-Type:{' '}
           <code className="text-zinc-300">application/json</code>) для событий <code className="text-zinc-300">push</code> и{' '}
-          <code className="text-zinc-300">pull_request</code>.
+          <code className="text-zinc-300">pull_request</code>. Для доставки из GitHub нужен публичный HTTPS-адрес. Оставьте поле Secret пустым.
         </p>
 
         <div className="flex items-center gap-2">
@@ -78,6 +89,8 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ channel, onClose }) 
             {copied ? 'Готово' : 'Копировать'}
           </button>
         </div>
+
+        {error && <p role="alert" className="text-xs text-rose-400">{error}</p>}
 
         <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
           <span className="text-xs text-zinc-500">Локальная проверка интеграции:</span>

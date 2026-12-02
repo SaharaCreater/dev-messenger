@@ -9,7 +9,8 @@ interface SidebarProps {
   activeChannelId: number | null;
   onSelectChannel: (channel: Channel) => void;
   onCreateChannel: (name: string) => Promise<void>;
-  onOpenDm: (targetUserId: number) => Promise<void>;
+  onOpenDm: (targetUserId: number) => void;
+  draftUserId: number | null;
   onChangeStatus: (status: UserStatus) => Promise<void>;
   onLogout: () => void;
 }
@@ -34,28 +35,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectChannel,
   onCreateChannel,
   onOpenDm,
+  draftUserId,
   onChangeStatus,
   onLogout,
 }) => {
+  const canCreateChannel = currentUser.role === 'TeamLead';
+  const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
   const [newChannelName, setNewChannelName] = useState('');
 
   const publicChannels = channels.filter((c) => !c.is_direct);
-  const otherUsers = users.filter((u) => u.id !== currentUser.id);
+  const query = userSearch.trim().toLowerCase();
+  const dmUserIds = new Set(channels.filter((channel) => channel.is_direct).flatMap((channel) => channel.member_ids));
+  const otherUsers = users.filter((user) => user.id !== currentUser.id &&
+    (query ? user.username.toLowerCase().includes(query) : dmUserIds.has(user.id)));
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newChannelName.trim()) return;
-    await onCreateChannel(newChannelName.trim());
-    setNewChannelName('');
-    setCreating(false);
+    setCreateError('');
+    try {
+      await onCreateChannel(newChannelName.trim());
+      setNewChannelName('');
+      setCreating(false);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Не удалось создать канал');
+    }
   };
 
   const isDmActive = (userId: number) => {
     const dm = channels.find(
       (c) => c.is_direct && c.member_ids.includes(userId) && c.member_ids.includes(currentUser.id)
     );
-    return dm?.id === activeChannelId;
+    return draftUserId === userId || dm?.id === activeChannelId;
   };
 
   return (
@@ -79,16 +92,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               Каналы
             </span>
-            <button
+            {canCreateChannel && <button
               onClick={() => setCreating((v) => !v)}
               className="text-zinc-400 hover:text-zinc-100 transition"
               title="Создать канал"
             >
               <Plus className="w-4 h-4" />
-            </button>
+            </button>}
           </div>
 
-          {creating && (
+          {canCreateChannel && creating && (
             <form onSubmit={handleCreate} className="mb-2 px-1">
               <input
                 autoFocus
@@ -97,6 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 placeholder="имя-канала..."
                 className="w-full bg-zinc-950 border border-zinc-700 rounded px-2.5 py-1 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
               />
+              {createError && <p role="alert" className="mt-1 text-xs text-rose-400">{createError}</p>}
             </form>
           )}
 
@@ -125,13 +139,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div>
           <div className="px-2 mb-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              Команда (DM)
+              {query ? 'Результаты поиска' : 'Личные чаты'}
             </span>
           </div>
 
+          <input
+            type="search"
+            aria-label="Поиск пользователей"
+            placeholder="Найти пользователя…"
+            value={userSearch}
+            onChange={(event) => setUserSearch(event.target.value)}
+            className="mb-2 w-full rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
+          />
           <div className="space-y-0.5">
             {otherUsers.length === 0 && (
-              <div className="px-2.5 py-1 text-xs text-zinc-600">Пока никого нет</div>
+              <div className="px-2.5 py-1 text-xs text-zinc-600">{query ? 'Пользователи не найдены' : 'Личных чатов пока нет'}</div>
             )}
             {otherUsers.map((u) => {
               const active = isDmActive(u.id);

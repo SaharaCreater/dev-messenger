@@ -16,10 +16,16 @@ export function App() {
 
   const [users, setUsers] = useState<User[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [activeChannelId, setActiveChannelId] = useState<number | null>(null);
+  const [selectedChannelId, setActiveChannelId] = useState<number | null>(null);
+  const [draftUserId, setDraftUserId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
 
+  const activeChannel = draftUserId ? undefined : channels.find((channel) => channel.id === selectedChannelId) || channels[0];
+  const activeChannelId = activeChannel?.id ?? null;
+
+  const draftUserIdRef = useRef(draftUserId);
+  draftUserIdRef.current = draftUserId;
   const wsRef = useRef<WebSocket | null>(null);
   const activeChannelIdRef = useRef<number | null>(null);
   activeChannelIdRef.current = activeChannelId;
@@ -48,17 +54,25 @@ export function App() {
       .finally(() => setLoadingAuth(false));
   }, [loadWorkspace]);
 
+  const userId = currentUser?.id;
+
   // Загрузка сообщений и задач при переключении канала
   useEffect(() => {
-    if (!currentUser || !activeChannelId) return;
+    setMessages([]);
+    setTasks([]);
+    if (!userId || !activeChannelId) return;
+    const controller = new AbortController();
     Promise.all([
-      apiFetch<Message[]>(`/api/channels/${activeChannelId}/messages`),
-      apiFetch<Task[]>(`/api/channels/${activeChannelId}/tasks`),
+      apiFetch<Message[]>(`/api/channels/${activeChannelId}/messages`, { signal: controller.signal }),
+      apiFetch<Task[]>(`/api/channels/${activeChannelId}/tasks`, { signal: controller.signal }),
     ]).then(([msgs, tsks]) => {
-      setMessages(msgs);
-      setTasks(tsks);
-    });
-  }, [currentUser, activeChannelId]);
+      if (!controller.signal.aborted) {
+        setMessages(msgs);
+        setTasks(tsks);
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [userId, activeChannelId]);
 
   // WebSocket подключение
   useEffect(() => {
@@ -85,6 +99,19 @@ export function App() {
         const { user_id, status } = payload.data as { user_id: number; status: UserStatus };
         setUsers((prev) => prev.map((u) => (u.id === user_id ? { ...u, status } : u)));
         setCurrentUser((prev) => (prev && prev.id === user_id ? { ...prev, status } : prev));
+      }
+
+      if (payload.type === 'channels_changed') {
+        apiFetch<Channel[]>('/api/channels').then(setChannels).catch(() => {});
+      }
+
+      if (payload.type === 'channel_deleted') {
+        setChannels((prev) => prev.filter((channel) => channel.id !== payload.data.id));
+        setActiveChannelId((prev) => prev === payload.data.id ? null : prev);
+      }
+
+      if (payload.type === 'task_deleted' && payload.data.channel_id === activeChannelIdRef.current) {
+        setTasks((prev) => prev.filter((task) => task.id !== payload.data.id));
       }
 
       if (payload.type === 'task_updated') {
@@ -127,6 +154,7 @@ export function App() {
     setChannels([]);
     setMessages([]);
     setTasks([]);
+    setDraftUserId(null);
     setActiveChannelId(null);
   };
 
@@ -136,13 +164,24 @@ export function App() {
       body: JSON.stringify({ name }),
     });
     setChannels((prev) => [...prev, ch]);
+    setDraftUserId(null);
     setActiveChannelId(ch.id);
   };
 
-  const handleOpenDm = async (targetUserId: number) => {
-    const dm = await apiFetch<Channel>(`/api/channels/direct/${targetUserId}`, { method: 'POST' });
-    setChannels((prev) => (prev.some((c) => c.id === dm.id) ? prev : [...prev, dm]));
-    setActiveChannelId(dm.id);
+  const handleOpenDm = (targetUserId: number) => {
+    const dm = channels.find((channel) => channel.is_direct && channel.member_ids.includes(targetUserId));
+    setDraftUserId(dm ? null : targetUserId);
+    if (dm) setActiveChannelId(dm.id);
+  };
+
+  const handleFirstMessage = async (targetUserId: number, content: string) => {
+    const dm = await apiFetch<Channel>(`/api/channels/direct/${targetUserId}`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+    setChannels((prev) => (prev.some((channel) => channel.id === dm.id) ? prev : [...prev, dm]));
+    setDraftUserId((prev) => prev === targetUserId ? null : prev);
+    setActiveChannelId((prev) => draftUserIdRef.current === targetUserId ? dm.id : prev);
   };
 
   const handleChangeStatus = async (status: UserStatus) => {
@@ -153,8 +192,10 @@ export function App() {
     setCurrentUser(updated);
   };
 
-  const handleSendMessage = (content: string, replyToId: number | null) => {
-    if (!wsRef.current || !activeChannelId) return;
+  const handleSendMessage = async (content: string, replyToId: number | null) => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN || !activeChannelId) {
+      throw new Error('Нет соединения с чатом');
+    }
     wsRef.current.send(
       JSON.stringify({
         type: 'send_message',
@@ -193,6 +234,25 @@ export function App() {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
+  };
+
+  const handleUpdateMembers = async (channelId: number, memberIds: number[]) => {
+    const updated = await apiFetch<Channel>(`/api/channels/${channelId}/members`, {
+      method: 'PUT',
+      body: JSON.stringify({ member_ids: memberIds }),
+    });
+    setChannels((prev) => prev.map((channel) => channel.id === channelId ? updated : channel));
+  };
+
+  const handleDeleteChannel = async (channel: Channel) => {
+    await apiFetch<void>(`/api/channels/${channel.id}`, { method: 'DELETE' });
+    setChannels((prev) => prev.filter((item) => item.id !== channel.id));
+    setActiveChannelId((prev) => prev === channel.id ? null : prev);
+  };
+
+  const handleDeleteTask = async (taskId: number) => {
+    await apiFetch<void>(`/api/tasks/${taskId}`, { method: 'DELETE' });
+    setTasks((prev) => prev.filter((task) => task.id !== taskId));
   };
 
   if (loadingAuth) {
@@ -283,8 +343,6 @@ export function App() {
     );
   }
 
-  const activeChannel = channels.find((c) => c.id === activeChannelId) || channels[0];
-
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-zinc-950 text-zinc-100">
       <Sidebar
@@ -292,24 +350,49 @@ export function App() {
         users={users}
         channels={channels}
         activeChannelId={activeChannel?.id ?? null}
-        onSelectChannel={(ch) => setActiveChannelId(ch.id)}
+        onSelectChannel={(ch) => {
+          setDraftUserId(null);
+          setActiveChannelId(ch.id);
+        }}
         onCreateChannel={handleCreateChannel}
         onOpenDm={handleOpenDm}
+        draftUserId={draftUserId}
         onChangeStatus={handleChangeStatus}
         onLogout={handleLogout}
       />
 
-      {activeChannel ? (
+      {draftUserId ? (
         <ChatArea
+          key={-draftUserId}
+          draft
+          channel={{ id: -draftUserId, name: null, is_direct: true, webhook_token: null, member_ids: [currentUser.id, draftUserId] }}
+          currentUser={currentUser}
+          users={users}
+          messages={[]}
+          tasks={[]}
+          onSendMessage={(content) => handleFirstMessage(draftUserId, content)}
+          onUploadFile={handleUploadFile}
+          onCreateTask={handleCreateTask}
+          onUpdateTask={handleUpdateTask}
+          onDeleteTask={handleDeleteTask}
+        />
+      ) : activeChannel ? (
+        <ChatArea
+          key={activeChannel.id}
           channel={activeChannel}
           currentUser={currentUser}
           users={users}
-          messages={messages}
-          tasks={tasks}
+          messages={messages.filter((message) => message.channel_id === activeChannel.id)}
+          tasks={tasks.filter((task) => task.channel_id === activeChannel.id)}
           onSendMessage={handleSendMessage}
           onUploadFile={handleUploadFile}
           onCreateTask={handleCreateTask}
           onUpdateTask={handleUpdateTask}
+          onDeleteTask={handleDeleteTask}
+          onUpdateMembers={!activeChannel.is_direct && currentUser.role === 'TeamLead'
+            ? (ids) => handleUpdateMembers(activeChannel.id, ids) : undefined}
+          onDeleteChannel={activeChannel.is_direct || currentUser.role === 'TeamLead'
+            ? () => handleDeleteChannel(activeChannel) : undefined}
         />
       ) : (
         <div className="flex-1 flex items-center justify-center text-sm text-zinc-500">

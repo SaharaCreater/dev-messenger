@@ -3,7 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import Channel, Task, User
+from app.models import Channel, Message, Task, User
+from app.routers.channels import _channel_recipients, _ensure_member
 from app.schemas import TaskCreate, TaskOut, TaskUpdate
 from app.ws_manager import manager
 
@@ -16,9 +17,7 @@ def get_channel_tasks(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    channel = db.query(Channel).filter(Channel.id == channel_id).first()
-    if not channel:
-        raise HTTPException(status_code=404, detail="Channel not found")
+    _ensure_member(db, channel_id, current_user)
     return (
         db.query(Task)
         .options(joinedload(Task.assignee))
@@ -35,9 +34,11 @@ async def create_task(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    channel = db.query(Channel).filter(Channel.id == channel_id).first()
-    if not channel:
-        raise HTTPException(status_code=404, detail="Channel not found")
+    channel = _ensure_member(db, channel_id, current_user)
+    if body.source_message_id is not None and not db.query(Message.id).filter_by(
+        id=body.source_message_id, channel_id=channel_id
+    ).first():
+        raise HTTPException(status_code=404, detail="Source message not found")
 
     if body.assignee_id is not None:
         if not db.query(User).filter(User.id == body.assignee_id).first():
@@ -54,9 +55,9 @@ async def create_task(
     db.commit()
 
     full_task = db.query(Task).options(joinedload(Task.assignee)).filter(Task.id == task.id).first()
-    await manager.broadcast_all(
-        {"type": "task_updated", "data": TaskOut.model_validate(full_task).model_dump(mode="json")}
-    )
+    await _broadcast_task(db, channel, {
+        "type": "task_updated", "data": TaskOut.model_validate(full_task).model_dump(mode="json"),
+    })
     return full_task
 
 
@@ -71,6 +72,8 @@ async def update_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
+    channel = _ensure_member(db, task.channel_id, current_user)
+
     if body.title is not None:
         task.title = body.title.strip()
     if body.status is not None:
@@ -84,7 +87,29 @@ async def update_task(
 
     db.commit()
     full_task = db.query(Task).options(joinedload(Task.assignee)).filter(Task.id == task.id).first()
-    await manager.broadcast_all(
-        {"type": "task_updated", "data": TaskOut.model_validate(full_task).model_dump(mode="json")}
-    )
+    await _broadcast_task(db, channel, {
+        "type": "task_updated", "data": TaskOut.model_validate(full_task).model_dump(mode="json"),
+    })
     return full_task
+
+
+async def _broadcast_task(db: Session, channel: Channel, payload: dict):
+    await manager.broadcast_to_users(list(_channel_recipients(db, channel)), payload)
+
+
+@router.delete("/tasks/{task_id}", status_code=204)
+async def delete_task(
+    task_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    channel_id = task.channel_id
+    channel = _ensure_member(db, channel_id, current_user)
+    db.delete(task)
+    db.commit()
+    await _broadcast_task(db, channel, {
+        "type": "task_deleted", "data": {"id": task_id, "channel_id": channel_id},
+    })

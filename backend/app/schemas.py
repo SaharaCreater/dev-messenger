@@ -37,6 +37,14 @@ class ChannelCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
 
 
+class ChannelMembersUpdate(BaseModel):
+    member_ids: List[int]
+
+
+class DirectMessageCreate(BaseModel):
+    content: str = Field(..., min_length=1)
+
+
 class ChannelOut(BaseModel):
     id: int
     name: Optional[str] = None

@@ -1,8 +1,10 @@
 from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.models import Channel, Message, MessageType
+from app.routers.channels import _channel_recipients
 from app.schemas import MessageOut
 from app.ws_manager import manager
 
@@ -20,7 +22,7 @@ def _parse_github_payload(event: str, payload: Dict[str, Any]) -> tuple[str, Dic
         commits: List[Dict[str, str]] = [
             {
                 "id": (c.get("id") or "")[:7],
-                "message": (c.get("message") or "").splitlines()[0],
+                "message": (c.get("message") or "").partition("\n")[0],
                 "url": c.get("url") or "",
             }
             for c in raw_commits[:8]
@@ -79,8 +81,17 @@ async def github_webhook(
     if not channel:
         raise HTTPException(status_code=404, detail="Invalid webhook token")
 
-    payload = await request.json()
-    summary, meta = _parse_github_payload(x_github_event, payload)
+    if x_github_event == "ping":
+        return JSONResponse({"status": "ok"})
+    if x_github_event not in {"push", "pull_request"}:
+        return Response(status_code=204)
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Expected an object")
+        summary, meta = _parse_github_payload(x_github_event, payload)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid GitHub JSON payload") from exc
 
     msg = Message(
         channel_id=channel.id,
@@ -98,7 +109,7 @@ async def github_webhook(
         .filter(Message.id == msg.id)
         .first()
     )
-    await manager.broadcast_all(
-        {"type": "new_message", "data": MessageOut.model_validate(full_msg).model_dump(mode="json")}
+    await manager.broadcast_to_users(
+        list(_channel_recipients(db, channel)), {"type": "new_message", "data": MessageOut.model_validate(full_msg).model_dump(mode="json")}
     )
     return full_msg

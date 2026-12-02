@@ -4,7 +4,7 @@ export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (token: string) => localStorage.setItem(TOKEN_KEY, token);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
-export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest(url: string, options: RequestInit = {}): Promise<Response> {
   const token = getToken();
   const headers = new Headers(options.headers || {});
   if (token) {
@@ -19,5 +19,10 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || 'API Error');
   }
-  return res.json();
+  return res;
+}
+
+export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const res = await apiRequest(url, options);
+  return res.status === 204 ? undefined as T : res.json();
 }

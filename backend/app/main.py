@@ -1,8 +1,7 @@
-import os
 import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import decode_token
@@ -11,10 +10,6 @@ from app.models import Channel, ChannelMember, Message, MessageType, User, UserS
 from app.routers import auth, channels, tasks, webhooks
 from app.schemas import MessageOut
 from app.ws_manager import manager
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
-os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 app = FastAPI(title="Dev Messenger MVP", version="0.1.0")
 
@@ -25,8 +20,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 
 app.include_router(auth.router)
 app.include_router(channels.router)
@@ -50,7 +43,10 @@ def seed_default_channels(db: Session) -> None:
 
 @app.on_event("startup")
 def on_startup():
+    new_workspace = not inspect(engine).has_table("channels")
     Base.metadata.create_all(bind=engine)
+    if not new_workspace:
+        return
     db = SessionLocal()
     try:
         seed_default_channels(db)
@@ -101,7 +97,12 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
                     .filter(Channel.id == channel_id)
                     .first()
                 )
-                if not channel:
+                if not channel or not channels._can_access_channel(db, channel, user):
+                    db.rollback()
+                    continue
+                if reply_to_id is not None and not db.query(Message.id).filter(
+                    Message.id == reply_to_id, Message.channel_id == channel.id
+                ).first():
                     continue
 
                 msg = Message(
@@ -124,10 +125,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
                     "type": "new_message",
                     "data": MessageOut.model_validate(full_msg).model_dump(mode="json"),
                 }
-                if channel.is_direct:
-                    await manager.broadcast_to_users([m.user_id for m in channel.members], out_payload)
-                else:
-                    await manager.broadcast_all(out_payload)
+                await manager.broadcast_to_users(list(channels._channel_recipients(db, channel)), out_payload)
     except WebSocketDisconnect:
         manager.disconnect(user_id, websocket)
         if user_id not in manager.active_connections:
