@@ -1,7 +1,26 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from app.models import MessageType, TaskPriority, TaskStatus, UserRole, UserStatus
+
+
+Avatar = Literal["spark", "cat", "robot", "planet", "leaf", "fox", "photo"]
+
+
+class ProfileOut(BaseModel):
+    display_name: str
+    avatar: Avatar
+    contacts: str
+    photo_key: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str = Field(..., min_length=1, max_length=64)
+    avatar: Avatar
+    contacts: str = Field(default="", max_length=500)
+    photo: Optional[str] = Field(default=None, max_length=350_000)
+    model_config = ConfigDict(extra="forbid")
 
 
 class UserBase(BaseModel):
@@ -9,6 +28,7 @@ class UserBase(BaseModel):
     username: str
     role: UserRole
     status: UserStatus
+    profile: Optional[ProfileOut] = None
     model_config = ConfigDict(from_attributes=True)
 
 

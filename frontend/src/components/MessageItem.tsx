@@ -14,10 +14,13 @@ import {
   GitPullRequest,
   ListTodo,
 } from 'lucide-react';
-import type { Message, UserRole } from '../types';
+import { displayName, UserAvatar } from './UserProfile';
+import type { Message, User, UserRole } from '../types';
 
 interface MessageItemProps {
   message: Message;
+  author?: User | null;
+  onOpenProfile: (userId: number) => void;
   onReply: (message: Message) => void;
   onCreateTaskFromMessage: (message: Message) => void;
 }
@@ -104,6 +107,8 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
 
 export const MessageItem: React.FC<MessageItemProps> = ({
   message,
+  author,
+  onOpenProfile,
   onReply,
   onCreateTaskFromMessage,
 }) => {
@@ -173,20 +178,20 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   return (
     <div className="group flex items-start gap-3 py-2 px-3 rounded-lg hover:bg-zinc-900/50 transition">
-      {/* Аватар-инициал */}
-      <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700/80 flex items-center justify-center text-xs font-semibold text-zinc-200 shrink-0 mt-0.5 uppercase">
-        {(message.user?.username || '?').slice(0, 2)}
-      </div>
+      <UserAvatar user={author} className="mt-0.5 size-8 text-sm" />
 
       <div className="flex-1 min-w-0">
         {/* Шапка сообщения */}
         <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-zinc-100">
-            {message.user?.username || 'Deleted user'}
-          </span>
-          {message.user?.role && (
-            <span className={`text-[10px] px-1.5 py-0.2 rounded border ${ROLE_STYLES[message.user.role]}`}>
-              {message.user.role}
+          {author ? (
+            <button type="button" onClick={() => onOpenProfile(author.id)} title="Профиль пользователя"
+              className="text-sm font-semibold text-zinc-100 hover:underline">
+              {displayName(author)}
+            </button>
+          ) : <span className="text-sm text-zinc-400">Удалённый пользователь</span>}
+          {author && (
+            <span className={`rounded border px-1.5 text-[10px] ${ROLE_STYLES[author.role]}`}>
+              {author.role}
             </span>
           )}
           <span className="text-[11px] text-zinc-500">{timeStr}</span>
@@ -196,7 +201,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         {message.reply_to && (
           <div className="mt-1 mb-1.5 pl-2.5 border-l-2 border-indigo-500/60 text-xs text-zinc-400 bg-zinc-900/60 py-1 pr-2 rounded-r">
             <span className="font-medium text-zinc-300">
-              {message.reply_to.user?.username || 'System'}:{' '}
+              {message.reply_to.user ? displayName(message.reply_to.user) : 'System'}:{' '}
             </span>
             <span className="line-clamp-1">{message.reply_to.content}</span>
           </div>

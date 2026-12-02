@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Hash, Plus, LogOut, Terminal } from 'lucide-react';
+import { displayName, UserAvatar, userMatches } from './UserProfile';
 import type { Channel, User, UserRole, UserStatus } from '../types';
 
 interface SidebarProps {
@@ -12,6 +13,7 @@ interface SidebarProps {
   onOpenDm: (targetUserId: number) => void;
   draftUserId: number | null;
   onChangeStatus: (status: UserStatus) => Promise<void>;
+  onOpenProfile: () => void;
   onLogout: () => void;
 }
 
@@ -38,6 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   draftUserId,
   onChangeStatus,
   onLogout,
+  onOpenProfile,
 }) => {
   const canCreateChannel = currentUser.role === 'TeamLead';
   const [createError, setCreateError] = useState('');
@@ -49,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const query = userSearch.trim().toLowerCase();
   const dmUserIds = new Set(channels.filter((channel) => channel.is_direct).flatMap((channel) => channel.member_ids));
   const otherUsers = users.filter((user) => user.id !== currentUser.id &&
-    (query ? user.username.toLowerCase().includes(query) : dmUserIds.has(user.id)));
+    (query ? userMatches(user, query) : dmUserIds.has(user.id)));
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +172,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[u.status]}`} />
-                    <span className="truncate">{u.username}</span>
+                    <UserAvatar user={u} className="size-5 text-xs" />
+                    <span className="truncate">{displayName(u)}</span>
                   </div>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded border ${ROLE_BADGE[u.role]}`}>
                     {u.role}
@@ -183,15 +187,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Профиль текущего пользователя */}
       <div className="p-3 bg-zinc-950/70 border-t border-zinc-800 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${STATUS_DOT[currentUser.status]}`} />
-            <span className="text-sm font-medium text-zinc-100 truncate">{currentUser.username}</span>
+        <button type="button" onClick={onOpenProfile} title="Мой профиль"
+          className="flex w-full items-center justify-between gap-2 rounded-md p-1 text-left hover:bg-zinc-800">
+          <div className="flex min-w-0 items-center gap-2">
+            <UserAvatar user={currentUser} className="size-7 text-sm" />
+            <span className="truncate text-sm font-medium text-zinc-100">{displayName(currentUser)}</span>
+            <span className={`size-2 shrink-0 rounded-full ${STATUS_DOT[currentUser.status]}`} />
           </div>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded border ${ROLE_BADGE[currentUser.role]}`}>
+          <span className={`rounded border px-1.5 py-0.5 text-[10px] ${ROLE_BADGE[currentUser.role]}`}>
             {currentUser.role}
           </span>
-        </div>
+        </button>
 
         <div className="flex items-center gap-1.5">
           <select

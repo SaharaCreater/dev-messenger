@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { displayName, userMatches } from './UserProfile';
 import type { Channel, User } from '../types';
 
 interface Props {
@@ -25,7 +26,7 @@ export function ChannelMembersModal({ channel, onSave, onClose }: Props) {
   }, []);
 
   const query = search.trim().toLowerCase();
-  const matches = users?.filter((user) => user.username.toLowerCase().includes(query));
+  const matches = users?.filter((user) => userMatches(user, query));
 
   const save = async () => {
     setSaving(true);
@@ -67,7 +68,7 @@ export function ChannelMembersModal({ channel, onSave, onClose }: Props) {
                   else next.delete(user.id);
                   setSelected(next);
                 }} />
-              <span className="truncate">{user.username}</span>
+              <span className="truncate">{displayName(user)}</span>
               <span className="ml-auto text-xs text-zinc-500">{user.role}</span>
             </label>
           ))}

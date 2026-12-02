@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
 import { apiFetch, clearToken, getToken, setToken } from './api/client';
-import type { Channel, Message, Task, TaskPriority, User, UserRole, UserStatus } from './types';
+import type { Channel, Message, ProfileUpdate, Task, TaskPriority, User, UserRole, UserStatus } from './types';
+import { ProfileModal } from './components/UserProfile';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 
@@ -14,6 +15,7 @@ export function App() {
   const [authError, setAuthError] = useState('');
   const [loadingAuth, setLoadingAuth] = useState(true);
 
+  const [profileUserId, setProfileUserId] = useState<number | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [selectedChannelId, setActiveChannelId] = useState<number | null>(null);
@@ -95,6 +97,14 @@ export function App() {
         apiFetch<Channel[]>('/api/channels').then(setChannels).catch(() => {});
       }
 
+      if (payload.type === 'user_profile') {
+        const updated: User = payload.data;
+        setUsers((prev) => prev.some((user) => user.id === updated.id)
+          ? prev.map((user) => user.id === updated.id ? updated : user)
+          : [...prev, updated]);
+        setCurrentUser((prev) => prev?.id === updated.id ? updated : prev);
+      }
+
       if (payload.type === 'user_status') {
         const { user_id, status } = payload.data as { user_id: number; status: UserStatus };
         setUsers((prev) => prev.map((u) => (u.id === user_id ? { ...u, status } : u)));
@@ -150,6 +160,7 @@ export function App() {
 
   const handleLogout = () => {
     clearToken();
+    setProfileUserId(null);
     setCurrentUser(null);
     setChannels([]);
     setMessages([]);
@@ -182,6 +193,15 @@ export function App() {
     setChannels((prev) => (prev.some((channel) => channel.id === dm.id) ? prev : [...prev, dm]));
     setDraftUserId((prev) => prev === targetUserId ? null : prev);
     setActiveChannelId((prev) => draftUserIdRef.current === targetUserId ? dm.id : prev);
+  };
+
+  const handleSaveProfile = async (profile: ProfileUpdate) => {
+    const updated = await apiFetch<User>('/api/users/me/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(profile),
+    });
+    setCurrentUser(updated);
+    setUsers((prev) => prev.map((user) => user.id === updated.id ? updated : user));
   };
 
   const handleChangeStatus = async (status: UserStatus) => {
@@ -343,6 +363,10 @@ export function App() {
     );
   }
 
+  const profileUser = profileUserId === currentUser.id
+    ? currentUser
+    : users.find((user) => user.id === profileUserId);
+
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-zinc-950 text-zinc-100">
       <Sidebar
@@ -359,6 +383,7 @@ export function App() {
         draftUserId={draftUserId}
         onChangeStatus={handleChangeStatus}
         onLogout={handleLogout}
+        onOpenProfile={() => setProfileUserId(currentUser.id)}
       />
 
       {draftUserId ? (
@@ -368,6 +393,7 @@ export function App() {
           channel={{ id: -draftUserId, name: null, is_direct: true, webhook_token: null, member_ids: [currentUser.id, draftUserId] }}
           currentUser={currentUser}
           users={users}
+          onOpenProfile={setProfileUserId}
           messages={[]}
           tasks={[]}
           onSendMessage={(content) => handleFirstMessage(draftUserId, content)}
@@ -382,6 +408,7 @@ export function App() {
           channel={activeChannel}
           currentUser={currentUser}
           users={users}
+          onOpenProfile={setProfileUserId}
           messages={messages.filter((message) => message.channel_id === activeChannel.id)}
           tasks={tasks.filter((task) => task.channel_id === activeChannel.id)}
           onSendMessage={handleSendMessage}
@@ -398,6 +425,10 @@ export function App() {
         <div className="flex-1 flex items-center justify-center text-sm text-zinc-500">
           Выберите канал слева
         </div>
+      )}
+      {profileUser && (
+        <ProfileModal key={profileUser.id} user={profileUser} onClose={() => setProfileUserId(null)}
+          onSave={profileUser.id === currentUser.id ? handleSaveProfile : undefined} />
       )}
     </div>
   );

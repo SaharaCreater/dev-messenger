@@ -8,12 +8,13 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    LargeBinary,
     JSON,
     String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from app.database import Base
 
 
@@ -61,9 +62,22 @@ class User(Base):
     status = Column(Enum(UserStatus), default=UserStatus.Online, nullable=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
+    profile = relationship("UserProfile", uselist=False, lazy="selectin", cascade="all, delete-orphan")
     memberships = relationship("ChannelMember", back_populates="user", cascade="all, delete-orphan")
     messages = relationship("Message", back_populates="user")
     assigned_tasks = relationship("Task", back_populates="assignee")
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    display_name = Column(String(64), nullable=False)
+    avatar = Column(String(16), nullable=False, default="spark")
+    contacts = Column(Text, nullable=False, default="")
+    photo_key = Column(String(32), unique=True, nullable=True)
+    photo_type = Column(String(32), nullable=True)
+    photo = deferred(Column(LargeBinary, nullable=True))
 
 
 class Channel(Base):

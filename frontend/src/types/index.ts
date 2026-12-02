@@ -9,6 +9,7 @@ export interface User {
   username: string;
   role: UserRole;
   status: UserStatus;
+  profile?: UserProfile | null;
 }
 
 export interface Channel {
@@ -49,4 +50,19 @@ export interface Task {
   assignee_id: number | null;
   assignee: User | null;
   created_at: string;
+}
+export type AvatarChoice = 'spark' | 'cat' | 'robot' | 'planet' | 'leaf' | 'fox' | 'photo';
+
+export interface UserProfile {
+  display_name: string;
+  avatar: AvatarChoice;
+  contacts: string;
+  photo_key: string | null;
+}
+
+export interface ProfileUpdate {
+  display_name: string;
+  avatar: AvatarChoice;
+  contacts: string;
+  photo?: string;
 }

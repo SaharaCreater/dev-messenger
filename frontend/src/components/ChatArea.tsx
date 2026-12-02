@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Hash, Kanban, MessageSquare, Paperclip, Send, Trash2, User as UserIcon, Users, Webhook, X } from 'lucide-react';
+import { Hash, Kanban, MessageSquare, Paperclip, Send, Trash2, Users, Webhook, X } from 'lucide-react';
 import type { Channel, Message, Task, TaskPriority, User } from '../types';
+import { displayName, UserAvatar } from './UserProfile';
 import { MessageItem } from './MessageItem';
 import { KanbanBoard } from './KanbanBoard';
 import { ChannelMembersModal } from './ChannelMembersModal';
@@ -13,6 +14,7 @@ interface ChatAreaProps {
   users: User[];
   messages: Message[];
   tasks: Task[];
+  onOpenProfile: (userId: number) => void;
   onSendMessage: (content: string, replyToId: number | null) => Promise<void>;
   onUploadFile: (file: File) => Promise<void>;
   onCreateTask: (data: {
@@ -34,6 +36,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   users,
   messages,
   tasks,
+  onOpenProfile,
   onSendMessage,
   onUploadFile,
   onCreateTask,
@@ -84,7 +87,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     ? users.find((u) => u.id !== currentUser.id && channel.member_ids.includes(u.id))
     : null;
 
-  const title = channel.is_direct ? dmPartner?.username || 'Direct Message' : channel.name;
+  const title = dmPartner ? displayName(dmPartner) : channel.is_direct ? 'Личный чат' : channel.name;
+  const usersById = new Map(users.map((user) => [user.id, user]));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,24 +126,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       {/* Шапка канала */}
       <header className="h-14 px-5 border-b border-zinc-800 flex items-center justify-between shrink-0 bg-zinc-950">
         <div className="flex items-center gap-2.5 min-w-0">
-          {channel.is_direct ? (
-            <UserIcon className="w-4 h-4 text-indigo-400 shrink-0" />
-          ) : (
-            <Hash className="w-4 h-4 text-zinc-400 shrink-0" />
-          )}
           {dmPartner ? (
-            <details className="relative">
-              <summary className="cursor-pointer truncate text-sm font-semibold text-zinc-100" title="Профиль пользователя">
-                {dmPartner.username}
-              </summary>
-              <div className="absolute z-10 mt-2 w-48 rounded-lg border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-300 shadow-lg">
-                <p className="mb-1 font-semibold text-zinc-100">{dmPartner.username}</p>
-                <p>Роль · {dmPartner.role}</p>
-                <p>Статус · {dmPartner.status}</p>
-              </div>
-            </details>
+            <button type="button" onClick={() => onOpenProfile(dmPartner.id)} title="Профиль пользователя"
+              className="flex min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-sm font-semibold text-zinc-100 hover:bg-zinc-800">
+              <UserAvatar user={dmPartner} className="size-7" />
+              <span className="truncate">{title}</span>
+            </button>
           ) : (
-            <h1 className="font-semibold text-sm text-zinc-100 truncate">{title}</h1>
+            <>
+              {!channel.is_direct && <Hash className="w-4 h-4 shrink-0 text-zinc-400" />}
+              <h1 className="truncate text-sm font-semibold text-zinc-100">{title}</h1>
+            </>
           )}
         </div>
 
@@ -213,6 +210,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               <MessageItem
                 key={msg.id}
                 message={msg}
+                author={msg.user_id ? usersById.get(msg.user_id) || msg.user : msg.user}
+                onOpenProfile={onOpenProfile}
                 onReply={(m) => setReplyTo(m)}
                 onCreateTaskFromMessage={(m) => setTaskSourceMsg(m)}
               />
@@ -225,7 +224,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             {replyTo && (
               <div className="mb-1.5 px-3 py-1.5 rounded-t-lg bg-zinc-900 border border-b-0 border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
                 <div className="truncate">
-                  Ответ для <span className="text-indigo-400 font-medium">{replyTo.user?.username || 'System'}</span>:{' '}
+                  Ответ для <span className="text-indigo-400 font-medium">{replyTo.user ? displayName(replyTo.user) : 'System'}</span>:{' '}
                   <span className="text-zinc-500">{replyTo.content}</span>
                 </div>
                 <button onClick={() => setReplyTo(null)} className="text-zinc-500 hover:text-zinc-200 ml-2">
