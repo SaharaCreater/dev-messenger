@@ -49,6 +49,41 @@ dev-messenger/
 ├── .gitignore
 └── README.md
 
+## Локальный запуск
+
+Понадобятся Python 3.11+ и Node.js 22.12+ (или 20.19+), а также npm.
+
+В корне репозитория запустите API в отдельном терминале:
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+В Windows для активации окружения используйте `.venv\Scripts\Activate.ps1`.
+
+Из корня репозитория запустите клиент во втором терминале:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Откройте http://localhost:5173. При создании первого аккаунта в новой базе
+можно выбрать TeamLead. Команда `npm run build` проверяет типы и собирает клиент.
+
+Локальные данные SQLite и вложения хранятся в `backend`. Для установки,
+доступной по сети, задайте собственный `SECRET_KEY` на сервере.
+
+## Лицензия
+
+Код DevPulse распространяется по [лицензии MIT](LICENSE). У сторонних
+зависимостей сохраняются их собственные лицензии.
+
 ## Подключение GitHub Webhook
 
 В заголовке канала откройте настройки вебхука и скопируйте URL. В настройках
